@@ -35,7 +35,7 @@ DEFAULT_CONTEXT_WINDOW = 1000000
 def pi_model(model, context_window):
     levels = model.get("thinking_levels") or []
     result = {"id": model["id"], "name": "CUHK " + model["portal_label"],
-              "input": ["text"], "reasoning": bool(levels),
+              "input": ["text", "image"], "reasoning": bool(levels),
               "contextWindow": context_window, "maxTokens": 8192,
               "compat": {"sendSessionAffinityHeaders": True,
                          "sessionAffinityFormat": "openai", "promptCacheKeyMode": "enabled"}}
@@ -104,7 +104,7 @@ def install(portal, port, context_window):
         "apiKey": "!" + shlex.join(["cat", str(KEY)]),
         "authHeader": True,
         "models": [{"id": "cuhk-auto", "name": "CUHK Enterprise (portal default)",
-                    "input": ["text"], "reasoning": False,
+                    "input": ["text", "image"], "reasoning": False,
                     "contextWindow": context_window, "maxTokens": 8192}],
     }
     atomic_write(MODELS, (json.dumps(model_config, indent=2) + "\n").encode())

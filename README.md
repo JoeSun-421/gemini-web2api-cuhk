@@ -8,6 +8,7 @@ A local macOS gateway that bridges the **CUHK Gemini Enterprise Web Portal** int
 - **Advanced Enterprise Models**: Discovers and exposes actual models available on your CUHK account (e.g., `cuhk-gemini-4-neon`, `cuhk-gemini-4-hydrogen`, `cuhk-gemini-4-carbon`, `cuhk-auto`).
 - **Native Thinking Levels**: Maps Pi's thinking controls directly to Google's native `generationSpec.thinkingConfig.thinkingLevel` (`low`, `medium`, `high`). *(Note: the CUHK portal currently rejects `xhigh`.)*
 - **1:1 Persistent Session Affinity**: Each Pi session ID binds to a dedicated Google Enterprise conversation tab. The first turn sends the full context; subsequent turns only send incremental messages and tool results, persisting across gateway restarts (`.local/sessions/`).
+- **Multimodal Image Input**: Supports terminal image attachments (`image_url` / `input_image` / Pi `read` image tool & clipboard paste) by injecting files directly into the CUHK Enterprise web composer.
 - **1,000,000 Context Budget**: Configures Pi with a 1M token client budget (16 MiB prompt / 32 MiB HTTP payload allowance, 600s timeout).
 - **Strict Local Privacy**: Listens strictly on `127.0.0.1` (loopback). All binaries, API keys, Chrome profiles, session cursors, and logs live inside git-ignored `.local/` with `0600`/`0700` permissions. No cookies or tokens are ever exported.
 

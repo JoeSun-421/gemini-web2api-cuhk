@@ -193,8 +193,14 @@ func handleCUHKChat(backend cuhkBackend, sessions *cuhkSessions, w http.Response
 		if parts, ok := msg["content"].([]interface{}); ok {
 			for _, part := range parts {
 				p, ok := part.(map[string]interface{})
-				if !ok || (getStr(p, "type") != "text" && getStr(p, "type") != "input_text") {
-					writeCUHKError(w, 400, "unsupported_content", "CUHK coding mode currently supports text and tool results only")
+				if !ok {
+					writeCUHKError(w, 400, "unsupported_content", "Invalid content part")
+					return
+				}
+				switch getStr(p, "type") {
+				case "text", "input_text", "image_url", "input_image":
+				default:
+					writeCUHKError(w, 400, "unsupported_content", "CUHK coding mode supports text, images, and tool results only")
 					return
 				}
 			}
@@ -230,10 +236,18 @@ func handleCUHKChat(backend cuhkBackend, sessions *cuhkSessions, w http.Response
 		messages, checkpoint = conversation.delta(req.Messages)
 		w.Header().Set("X-CUHK-Session", key)
 	}
+	images, err := collectImages(messages, "")
+	if err != nil {
+		writeCUHKError(w, 400, "invalid_image", err.Error())
+		return
+	}
 	prompt, _ := messagesToPrompt(messages, req.Tools, req.ToolChoice)
-	if strings.TrimSpace(prompt) == "" {
+	if strings.TrimSpace(prompt) == "" && len(images) == 0 {
 		writeCUHKError(w, 400, "empty_prompt", "Empty prompt")
 		return
+	}
+	if strings.TrimSpace(prompt) == "" && len(images) > 0 {
+		prompt = "Please analyze the attached image(s)."
 	}
 	limit := cfg.MaxPromptBytes
 	if limit == 0 {
@@ -264,7 +278,7 @@ func handleCUHKChat(backend cuhkBackend, sessions *cuhkSessions, w http.Response
 			onDelta = sse.SendContent
 		}
 	}
-	turn := cuhkTurn{SessionKey: key, Model: req.Model, Prompt: prompt, Thinking: req.ReasoningEffort}
+	turn := cuhkTurn{SessionKey: key, Model: req.Model, Prompt: prompt, Thinking: req.ReasoningEffort, Images: images}
 	if conversation != nil {
 		turn.ConversationURL = conversation.URL
 		turn.Resume = len(conversation.Prefix) > 0

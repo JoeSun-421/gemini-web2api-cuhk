@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -736,6 +737,75 @@ func (b *cuhkBrowser) Generate(requestCtx context.Context, turn cuhkTurn, onDelt
 	var inserted bool
 	if inserted, err = chromedp.Run(ctx, chromedp.Evaluate[bool](insert)); err != nil || !inserted {
 		return reply, errors.New("CUHK editor did not retain the complete prompt; request was not sent (possible portal input limit)")
+	}
+	if len(turn.Images) > 0 {
+		type encodedImg struct {
+			Name string `json:"name"`
+			Mime string `json:"mime"`
+			B64  string `json:"b64"`
+		}
+		var payload []encodedImg
+		for i, img := range turn.Images {
+			name := img.Name
+			if name == "" {
+				name = fmt.Sprintf("image%d.png", i+1)
+			}
+			mime := img.Mime
+			if mime == "" {
+				mime = "image/png"
+			}
+			payload = append(payload, encodedImg{
+				Name: name,
+				Mime: mime,
+				B64:  base64.StdEncoding.EncodeToString(img.Data),
+			})
+		}
+		imgsJSON, _ := json.Marshal(payload)
+		attachJS := `(() => {` + cuhkDeepQuery + `
+ const box=deep('ucs-prosemirror-editor')[0];
+ const edit=deep('[contenteditable="true"]',box)[0] || box;
+ if(!edit) throw new Error('No editor');
+ edit.focus();
+ const imgs=` + string(imgsJSON) + `;
+ const files=imgs.map(img => {
+  const bin=atob(img.b64);
+  const bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return new File([bytes], img.name, {type: img.mime});
+ });
+ const fileInput=deep('input[type="file"]')[0];
+ if(fileInput) {
+  const dt=new DataTransfer();
+  files.forEach(f=>dt.items.add(f));
+  fileInput.files=dt.files;
+  fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+  return true;
+ }
+ const dt=new DataTransfer();
+ files.forEach(f=>dt.items.add(f));
+ edit.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));
+ edit.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));
+ return true;
+})()`
+		var attached bool
+		if attached, err = chromedp.Run(ctx, chromedp.Evaluate[bool](attachJS)); err != nil || !attached {
+			return reply, errors.New("Cannot attach image(s) to CUHK chat editor")
+		}
+		for waitStart := time.Now(); time.Since(waitStart) < 15*time.Second; {
+			select {
+			case <-ctx.Done():
+				return reply, ctx.Err()
+			case <-time.After(350 * time.Millisecond):
+			}
+			readyToSubmit, _ := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {`+cuhkDeepQuery+`
+ const spinners=deep('[role="progressbar"],md-circular-progress,md-linear-progress,.loading-spinner,.uploading').filter(e=>e.getClientRects().length);
+ const btn=deep('.send-button.submit, button[aria-label="Submit"], button[aria-label="Send"]').find(e=>e.getClientRects().length && !e.disabled);
+ return spinners.length===0 && !!btn;
+})()`))
+			if readyToSubmit && time.Since(waitStart) >= 700*time.Millisecond {
+				break
+			}
+		}
 	}
 	{
 		level, _ := json.Marshal(strings.ToUpper(thinking))

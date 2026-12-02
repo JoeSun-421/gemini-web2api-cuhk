@@ -278,6 +278,17 @@ func TestCUHKStableCodePrefix(t *testing.T) {
 	}
 }
 
+func TestCUHKMultimodalImageInput(t *testing.T) {
+	f := &fakeCUHK{ready: true, replies: []string{"I see a red pixel."}}
+	h := cuhkTestHandler(t, f)
+	tinyPNG := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	body := `{"model":"cuhk-auto","messages":[{"role":"user","content":[{"type":"text","text":"What is in this image?"},{"type":"image_url","image_url":{"url":"` + tinyPNG + `"}}]}]}`
+	w := cuhkTestRequest(h, body, true)
+	if w.Code != 200 || len(f.turns) != 1 || len(f.turns[0].Images) != 1 || f.turns[0].Images[0].Mime != "image/png" {
+		t.Fatalf("multimodal image was not forwarded to backend: status=%d turns=%+v body=%s", w.Code, f.turns, w.Body.String())
+	}
+}
+
 func TestCUHKShadowDOMInChrome(t *testing.T) {
 	chrome := os.Getenv("CUHK_TEST_CHROME")
 	if chrome == "" {

@@ -16,6 +16,7 @@ type cuhkTurn struct {
 	Model, Prompt, Thinking     string
 	SessionKey, ConversationURL string
 	Resume                      bool
+	Images                      []pendingUpload
 }
 
 type cuhkConversation struct {
@@ -116,6 +117,33 @@ func cuhkMessageHash(message map[string]interface{}) string {
 	// Ignore provider bookkeeping; normalize function JSON and null/empty content
 	// so Pi's re-serialized tool calls match the assistant reply returned earlier.
 	normalized := map[string]interface{}{"role": getStr(message, "role"), "content": strings.TrimSpace(contentToString(message["content"]))}
+	if parts, ok := message["content"].([]interface{}); ok {
+		var mediaHashes []string
+		for _, part := range parts {
+			p, ok := part.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			var src string
+			switch getStr(p, "type") {
+			case "image_url":
+				if iu, ok := p["image_url"].(map[string]interface{}); ok {
+					src = getStr(iu, "url")
+				} else {
+					src = getStr(p, "image_url")
+				}
+			case "input_image":
+				src = firstNonEmpty(getStr(p, "image_url"), getStr(p, "url"), getStr(p, "data"))
+			}
+			if src != "" {
+				imgSum := sha256.Sum256([]byte(src))
+				mediaHashes = append(mediaHashes, hex.EncodeToString(imgSum[:]))
+			}
+		}
+		if len(mediaHashes) > 0 {
+			normalized["images"] = mediaHashes
+		}
+	}
 	for _, key := range []string{"name", "tool_call_id"} {
 		if v := getStr(message, key); v != "" {
 			normalized[key] = v
