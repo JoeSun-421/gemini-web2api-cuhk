@@ -7,7 +7,9 @@ import os
 import plistlib
 import secrets
 import shlex
+import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -23,7 +25,11 @@ LABEL = "local.pi.cuhk-gemini"
 DOMAIN = "gui/" + str(os.getuid())
 PLIST = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 MODELS = Path.home() / ".pi/agent/models.json"
+CLI_LINK = Path.home() / ".local/bin/cuhk-gemini"
 PROVIDER = "cuhk-web"
+DEFAULT_MODEL = "cuhk-gemini-4-neon"
+DEFAULT_THINKING = "high"
+DEFAULT_CONTEXT_WINDOW = 1000000
 
 
 def pi_model(model, context_window):
@@ -115,9 +121,56 @@ def install(portal, port, context_window):
         if existing.get("ProgramArguments", [None])[0] != str(BINARY):
             raise SystemExit("Existing launch agent belongs to another checkout; preserved.")
     atomic_write(PLIST, plistlib.dumps(plist))
+    cli_installed = install_cli()
     print(json.dumps({"source": str(ROOT), "runtime": str(LOCAL),
                       "pi_provider": PROVIDER, "base_url": base_url,
+                      "cli": str(CLI_LINK) if cli_installed else None,
                       "login_required": not (LOCAL / "chrome-profile/.cuhk-authenticated").exists()}))
+
+
+def install_cli():
+    script_path = Path(__file__).resolve()
+    py_exe = os.path.abspath(sys.executable)
+    wrapper = f"""#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT="{script_path}"
+PY="{py_exe}"
+
+case "${{1:-}}" in
+  -h|--help|help)
+    cat <<'EOF'
+Usage:
+  cuhk-gemini [pi-args...]       Ensure gateway is running, check SSO login, sync models, and launch Pi
+  cuhk-gemini start              Start the local CUHK gateway service
+  cuhk-gemini stop               Stop the local CUHK gateway service
+  cuhk-gemini restart            Restart the local CUHK gateway service
+  cuhk-gemini status             Check gateway & university SSO readiness
+  cuhk-gemini login              Open dedicated Chrome for university SSO login and wait until ready
+  cuhk-gemini models             List available models from the gateway
+  cuhk-gemini sync               Sync discovered models into ~/.pi/agent/models.json (1M context)
+  cuhk-gemini --help | -h        Show this help message
+EOF
+    exit 0
+    ;;
+  install|start|stop|restart|status|login|models|sync|sync-models|install-cli)
+    exec "$PY" "$SCRIPT" "$@"
+    ;;
+  *)
+    exec "$PY" "$SCRIPT" run "$@"
+    ;;
+esac
+"""
+    CLI_LINK.parent.mkdir(parents=True, exist_ok=True)
+    if CLI_LINK.exists() and not CLI_LINK.is_symlink():
+        try:
+            existing_text = CLI_LINK.read_text(errors="ignore")
+        except OSError:
+            existing_text = ""
+        if "cuhk-local.py" not in existing_text and "gemini-web2api-cuhk" not in existing_text:
+            return False
+    atomic_write(CLI_LINK, wrapper.encode(), mode=0o755)
+    CLI_LINK.chmod(0o755)
+    return True
 
 
 def start():
@@ -169,7 +222,7 @@ def stop():
     print("CUHK gateway stopped; local configuration and profile retained.")
 
 
-def call(action, context_window=None):
+def call(action, context_window=None, quiet=False):
     config = json.loads(CONFIG.read_text())
     base = "http://127.0.0.1:" + str(config["port"])
     path = "/v1/cuhk/login" if action == "login" else "/v1/models" if action in ("models", "sync-models") else "/v1/cuhk/status"
@@ -191,14 +244,62 @@ def call(action, context_window=None):
                 for model in result["data"]
             ]
             atomic_write(MODELS, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode())
-            print(json.dumps({"pi_models": [model["id"] for model in result["data"]]}))
-        else:
+            if not quiet:
+                print(json.dumps({"pi_models": [model["id"] for model in result["data"]]}))
+        elif not quiet:
             print(json.dumps(result, ensure_ascii=False, indent=2))
+        return result
     except urllib.error.URLError as error:
+        if quiet:
+            return None
         raise SystemExit("Gateway is not reachable: " + str(error.reason))
 
 
+def ensure_ready(sync=True):
+    if not CONFIG.is_file():
+        raise SystemExit("Run install first.")
+    status = call("status", quiet=True)
+    if status is None:
+        print("[cuhk-gemini] Starting local CUHK Gemini gateway...")
+        start()
+        status = call("status", quiet=True) or {}
+    if not status.get("browser", {}).get("ready"):
+        print("[cuhk-gemini] University SSO login required. Launching dedicated Chrome window...")
+        call("login", quiet=True)
+        print("[cuhk-gemini] Waiting for university SSO login to complete in Chrome (Ctrl+C to cancel)...")
+        for _ in range(150):
+            time.sleep(2)
+            status = call("status", quiet=True) or {}
+            if status.get("browser", {}).get("ready"):
+                print("[cuhk-gemini] University SSO login ready!")
+                break
+        else:
+            raise SystemExit("[cuhk-gemini] Timed out waiting for SSO login. Run 'cuhk-gemini login' and try again.")
+    if sync:
+        call("sync-models", context_window=DEFAULT_CONTEXT_WINDOW, quiet=True)
+
+
+def run_pi(extra_args):
+    ensure_ready(sync=True)
+    pi_bin = shutil.which("pi") or str(Path.home() / ".local/bin/pi")
+    has_provider = any(a == "--provider" or a.startswith("--provider=") for a in extra_args)
+    has_model = any(a == "--model" or a.startswith("--model=") for a in extra_args)
+    has_thinking = any(a == "--thinking" or a.startswith("--thinking=") for a in extra_args)
+    cmd = [pi_bin]
+    if not has_provider:
+        cmd.extend(["--provider", DEFAULT_PROVIDER if "DEFAULT_PROVIDER" in globals() else PROVIDER])
+    if not has_model:
+        cmd.extend(["--model", DEFAULT_MODEL])
+    if not has_thinking:
+        cmd.extend(["--thinking", DEFAULT_THINKING])
+    cmd.extend(extra_args)
+    os.execvp(cmd[0], cmd)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        run_pi(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     setup = sub.add_parser("install")
@@ -209,14 +310,23 @@ def main():
     sync = sub.add_parser("sync-models")
     sync.add_argument("--context-window", type=int,
                       help="Set the Pi client budget for discovered models; otherwise preserve it")
-    for action in ["start", "stop", "status", "login", "models"]:
+    for action in ["start", "stop", "restart", "status", "login", "models", "sync", "install-cli"]:
         sub.add_parser(action)
     args = parser.parse_args()
     if getattr(args, "context_window", None) is not None and args.context_window < 8192:
         raise SystemExit("context-window must be at least 8192 tokens")
     if args.action == "install": install(args.portal_url, args.port, args.context_window)
+    elif args.action == "install-cli":
+        installed = install_cli()
+        print(json.dumps({"cli": str(CLI_LINK) if installed else None}))
     elif args.action == "start": start()
     elif args.action == "stop": stop()
+    elif args.action == "restart":
+        stop()
+        start()
+    elif args.action == "sync":
+        ensure_ready(sync=False)
+        call("sync-models", DEFAULT_CONTEXT_WINDOW)
     else: call(args.action, getattr(args, "context_window", None))
 
 

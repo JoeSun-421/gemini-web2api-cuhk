@@ -5,6 +5,20 @@
 
 ## 常用命令
 
+`install` 会在 `~/.local/bin/cuhk-gemini` 生成全局命令（也可单独执行 `python3 scripts/cuhk-local.py install-cli`）：
+
+```sh
+cuhk-gemini           # 一键自检网关 -> 检查/等待学校 SSO 登录 -> 同步 1M 模型 -> 启动 Pi
+cuhk-gemini status    # 查看网关与学校 SSO 状态
+cuhk-gemini login     # 打开专用 Chrome 登录
+cuhk-gemini models    # 查看可用模型
+cuhk-gemini sync      # 同步模型到 Pi (1M context)
+cuhk-gemini restart   # 重启服务
+cuhk-gemini stop      # 停止服务
+```
+
+或直接调用脚本：
+
 ```sh
 python3 scripts/cuhk-local.py start
 python3 scripts/cuhk-local.py status
