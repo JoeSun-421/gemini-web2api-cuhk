@@ -1,0 +1,20 @@
+{
+  "host": "127.0.0.1",
+  "port": 8766,
+  "admin_enabled": false,
+  "db_path": "/absolute/path/to/checkout/.local/data/gemini.db",
+  "default_model": "cuhk-auto",
+  "max_prompt_bytes": 16777216,
+  "log_requests": false,
+  "cuhk": {
+    "enabled": true,
+    "portal_url": "https://vertexaisearch.cloud.google/home/cid/YOUR_CUHK_CONFIG_ID",
+    "workforce_provider": "locations/global/workforcePools/cuhklogin/providers/cuhksts",
+    "profile_dir": "/absolute/path/to/checkout/.local/chrome-profile",
+    "chrome_path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "api_key_file": "/absolute/path/to/checkout/.local/api-key",
+    "headless": true,
+    "timeout_sec": 600,
+    "quiet_period_ms": 3500
+  }
+}

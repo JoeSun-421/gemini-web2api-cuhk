@@ -75,10 +75,30 @@ func Run() {
 	if envTok := os.Getenv("ADMIN_TOKEN"); envTok != "" && cfg.AdminToken == "" {
 		cfg.AdminToken = envTok
 	}
+	if cfg.CUHK.Enabled {
+		if err := validateCUHKConfig(cfg.CUHK); err != nil {
+			fmt.Fprintf(os.Stderr, "CUHK config error: %v\n", err)
+			os.Exit(1)
+		}
+		cfg.DefaultModel = cuhkModelID
+	}
 
 	// boot DB and load proxy pool
 	getDB()
 	initRuntimeConfig() // 面板改过的运行时配置盖在启动配置之上
+	if cfg.CUHK.Enabled {
+		key, err := os.ReadFile(cfg.CUHK.APIKeyFile)
+		if err != nil || len(strings.TrimSpace(string(key))) < 24 {
+			fmt.Fprintln(os.Stderr, "CUHK api_key_file must contain a local API key of at least 24 characters")
+			os.Exit(1)
+		}
+		initAPIKey(strings.TrimSpace(string(key)))
+		if err := runCUHKServer(); err != nil {
+			fmt.Fprintf(os.Stderr, "CUHK server error: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	loadProxies()
 	seedProxiesFromConfig() // --proxy / 遗留静态代理并进代理池
 	seedCookiesFromConfig() // --cookie-file / 遗留单 cookie 并进 cookie 池
