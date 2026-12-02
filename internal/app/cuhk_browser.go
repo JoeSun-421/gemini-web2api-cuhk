@@ -719,6 +719,12 @@ func (b *cuhkBrowser) Generate(requestCtx context.Context, turn cuhkTurn, onDelt
 			return reply, err
 		}
 	}
+	{
+		level, _ := json.Marshal(strings.ToUpper(thinking))
+		if _, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {`+cuhkDeepQuery+`return (`+cuhkThinkingJS+`)(`+string(level)+`);})()`)); err != nil {
+			return reply, errors.New("Cannot apply native portal thinking control; prompt was not sent")
+		}
+	}
 	encoded, _ := json.Marshal(prompt)
 	insert := `(() => {` + cuhkDeepQuery + `
  const box=deep('ucs-prosemirror-editor')[0];
@@ -791,7 +797,7 @@ func (b *cuhkBrowser) Generate(requestCtx context.Context, turn cuhkTurn, onDelt
 		if attached, err = chromedp.Run(ctx, chromedp.Evaluate[bool](attachJS)); err != nil || !attached {
 			return reply, errors.New("Cannot attach image(s) to CUHK chat editor")
 		}
-		for waitStart := time.Now(); time.Since(waitStart) < 15*time.Second; {
+		for waitStart := time.Now(); time.Since(waitStart) < 20*time.Second; {
 			select {
 			case <-ctx.Done():
 				return reply, ctx.Err()
@@ -800,17 +806,12 @@ func (b *cuhkBrowser) Generate(requestCtx context.Context, turn cuhkTurn, onDelt
 			readyToSubmit, _ := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {`+cuhkDeepQuery+`
  const spinners=deep('[role="progressbar"],md-circular-progress,md-linear-progress,.loading-spinner,.uploading').filter(e=>e.getClientRects().length);
  const btn=deep('.send-button.submit, button[aria-label="Submit"], button[aria-label="Send"]').find(e=>e.getClientRects().length && !e.disabled);
- return spinners.length===0 && !!btn;
+ const pending=window.__cuhkPendingUploads||0;
+ return spinners.length===0 && pending===0 && !!btn;
 })()`))
-			if readyToSubmit && time.Since(waitStart) >= 700*time.Millisecond {
+			if readyToSubmit && time.Since(waitStart) >= 1200*time.Millisecond {
 				break
 			}
-		}
-	}
-	{
-		level, _ := json.Marshal(strings.ToUpper(thinking))
-		if _, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {`+cuhkDeepQuery+`return (`+cuhkThinkingJS+`)(`+string(level)+`);})()`)); err != nil {
-			return reply, errors.New("Cannot apply native portal thinking control; prompt was not sent")
 		}
 	}
 	var clicked bool

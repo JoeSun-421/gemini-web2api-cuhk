@@ -257,6 +257,9 @@ func handleCUHKChat(backend cuhkBackend, sessions *cuhkSessions, w http.Response
 		writeCUHKError(w, 400, "context_length_exceeded", "The configured CUHK prompt budget was exceeded; compact the Pi conversation")
 		return
 	}
+	if len(images) > 0 {
+		prompt = fmt.Sprintf("[Multimodal notice: %d image(s) are directly attached to this turn and visible to you inline (e.g. image1.png). Do NOT claim that you only received a text placeholder or cannot see the image pixels; inspect the attached image visual content directly.]\n\n", len(images)) + prompt
+	}
 	prompt = "This is a transcript for an external coding harness. Client tools are executed by that harness, not by this web portal. Return only the next assistant turn. Use the requested tool_call format when calling a client tool.\n\n" + prompt
 	if checkpoint {
 		prompt = "Authoritative client context checkpoint: the transcript below supersedes earlier client instructions and history. Continue in this same conversation from this checkpoint.\n\n" + prompt
